@@ -1,0 +1,50 @@
+{
+  "name": "@viateai/plugin-google-ai-ultra",
+  "version": "0.0.0",
+  "description": "Viate provider for a Google AI Ultra subscription through Google's third-party client pilot.",
+  "license": "MIT",
+  "private": false,
+  "type": "module",
+  "packageManager": "pnpm@12.16.1",
+  "engines": {
+    "node": ">=24",
+    "pnpm": "12.16.1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ViateAI/viate-plugin-google-ai-ultra.git"
+  },
+  "viate": {
+    "id": "google-ai-ultra",
+    "entry": "dist/index.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "prepack": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
+  },
+  "peerDependencies": {
+    "@viateai/sdk": "^2.0.0"
+  },
+  "devDependencies": {
+    "@viateai/sdk": "2.0.0",
+    "@types/node": "24.10.13",
+    "tsx": "4.23.13",
+    "typescript": "5.9.3"
+  }
+}
