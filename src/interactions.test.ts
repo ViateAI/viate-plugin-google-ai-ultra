@@ -256,9 +256,10 @@ describe("interaction stream", () => {
 });
 
 describe("model catalog", () => {
-  it("lists the four pilot models and their thinking levels", () => {
+  it("lists the five pilot models and their thinking levels", () => {
     const list = listUltraModels();
     assert.deepEqual(list.data.map((model) => model.id), [
+      "gemini-helium",
       "gemini-4-hydrogen",
       "gemini-4-neon",
       "gemini-4-carbon",

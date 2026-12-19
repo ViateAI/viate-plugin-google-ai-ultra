@@ -226,7 +226,8 @@ export async function chatCompletions(
   connection: ProviderConnection,
 ): Promise<HttpExchange> {
   const body = record(request.body) ?? {};
-  const built = buildInteractionRequest(body);
+  const built = buildRequestOrExchange(body);
+  if ("status" in built) return built;
   return exchange(request, connection, built, body);
 }
 
@@ -244,8 +245,26 @@ export async function responses(
       message: converted.message,
     });
   }
-  const built = buildInteractionRequest(converted.chat);
+  const built = buildRequestOrExchange(converted.chat);
+  if ("status" in built) return built;
   return exchange(request, connection, built, converted.chat, true);
+}
+
+// Return 400 validation failures as HttpExchange so the gateway does not treat them as unhealthy connections (503).
+function buildRequestOrExchange(body: Record<string, unknown>): InteractionRequest | HttpExchange {
+  try {
+    return buildInteractionRequest(body);
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "statusCode" in error && error.statusCode === 400) {
+      return failureExchange({
+        status: 400,
+        type: "invalid_request_error",
+        code: "invalid_request",
+        message: error instanceof Error ? error.message : "invalid request",
+      });
+    }
+    throw error;
+  }
 }
 
 export async function listModels(

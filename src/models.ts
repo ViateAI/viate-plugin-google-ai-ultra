@@ -13,6 +13,7 @@ export type UltraModel = {
 export const ULTRA_CONTEXT_LENGTH = 1_048_576;
 
 export const ULTRA_MODELS: readonly UltraModel[] = [
+  { id: "gemini-helium", name: "Gemini Helium", thinking: ["minimal", "low", "medium", "high", "xhigh"] },
   { id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", thinking: ["low", "medium", "high", "xhigh"] },
   { id: "gemini-4-neon", name: "Gemini 4 Neon", thinking: ["low", "medium", "high", "xhigh"] },
   { id: "gemini-4-carbon", name: "Gemini 4 Carbon", thinking: ["low", "medium", "high"] },
@@ -73,15 +74,19 @@ function levelFor(model: UltraModel | undefined, effort: string): string {
   return level;
 }
 
+// Keep structural compatibility with published @viateai/sdk 2.0.0 while reporting input_modalities to newer gateways.
+type UltraListedModel = Model & { input_modalities: readonly ("text" | "image")[] };
+
 export function listUltraModels(): ModelList {
   return {
     object: "list",
-    data: ULTRA_MODELS.map((model): Model => ({
+    data: ULTRA_MODELS.map((model): UltraListedModel => ({
       id: model.id,
       object: "model",
       name: model.name,
       owned_by: "google",
       context_length: ULTRA_CONTEXT_LENGTH,
+      input_modalities: ["text", "image"],
     })),
   };
 }

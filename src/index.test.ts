@@ -46,6 +46,7 @@ describe("plugin surface", () => {
   it("lists the pilot catalog without credentials", async () => {
     const list = await listModels({ headers: {} }, { ...CONNECTION, credentials: {} });
     assert.deepEqual(list.data.map((model) => model.id), [
+      "gemini-helium",
       "gemini-4-hydrogen",
       "gemini-4-neon",
       "gemini-4-carbon",

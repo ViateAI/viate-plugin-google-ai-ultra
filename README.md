@@ -39,6 +39,7 @@ The pilot has no model list endpoint, so the catalog is fixed by Google's partne
 
 | Model | Thinking levels |
 | --- | --- |
+| `gemini-helium` | `minimal`, `low`, `medium`, `high`, `xhigh` |
 | `gemini-4-hydrogen` | `low`, `medium`, `high`, `xhigh` |
 | `gemini-4-neon` | `low`, `medium`, `high`, `xhigh` |
 | `gemini-4-carbon` | `low`, `medium`, `high` |
