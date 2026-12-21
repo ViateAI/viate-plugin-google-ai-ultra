@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import type { RequestUsage } from "@viateai/sdk";
 import { resolveModel } from "./models.js";
 
 export const INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions:createPerUserQuota";
@@ -292,9 +293,43 @@ function openAIUsage(value: unknown): Record<string, unknown> | undefined {
   };
 }
 
+function hasInteractionsUsageKeys(usage: Record<string, unknown>): boolean {
+  return (
+    "total_input_tokens" in usage ||
+    "total_output_tokens" in usage ||
+    "total_thought_tokens" in usage ||
+    "total_cached_tokens" in usage ||
+    "total_tool_use_tokens" in usage
+  );
+}
+
+function nonNegativeTokenCount(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : 0;
+}
+
+/** Parse native Google Interactions usage from non-streaming responses or streaming interaction.completed frames. */
+export function parseInteractionsUsage(frames: unknown[]): RequestUsage | null {
+  for (let i = frames.length - 1; i >= 0; i -= 1) {
+    const frame = asRecord(frames[i]);
+    if (!frame) continue;
+    const candidate = asRecord(frame.usage) ?? asRecord(asRecord(frame.interaction)?.usage);
+    if (!candidate || !hasInteractionsUsageKeys(candidate)) continue;
+    return {
+      inputTokens: nonNegativeTokenCount(candidate.total_input_tokens),
+      outputTokens:
+        nonNegativeTokenCount(candidate.total_output_tokens) +
+        nonNegativeTokenCount(candidate.total_thought_tokens),
+      cacheReadTokens: nonNegativeTokenCount(candidate.total_cached_tokens),
+      cacheWriteTokens: 0,
+    };
+  }
+  return null;
+}
+
 function toSteps(messages: unknown[]): { instruction?: string; steps: Step[] } {
   const instruction: string[] = [];
   const steps: Step[] = [];
+  const toolNamesByCallId = new Map<string, string>();
   for (const entry of messages) {
     const message = asRecord(entry);
     if (!message) continue;
@@ -310,7 +345,7 @@ function toSteps(messages: unknown[]): { instruction?: string; steps: Step[] } {
       continue;
     }
     if (role === "assistant") {
-      appendAssistantSteps(steps, message);
+      appendAssistantSteps(steps, message, toolNamesByCallId);
       continue;
     }
     if (role === "tool") {
@@ -318,10 +353,11 @@ function toSteps(messages: unknown[]): { instruction?: string; steps: Step[] } {
       if (!callId) {
         throw Object.assign(new Error("tool messages require tool_call_id"), { statusCode: 400 });
       }
+      const name = firstString(message.name) ?? toolNamesByCallId.get(callId);
       steps.push({
         type: "function_result",
         call_id: callId,
-        ...(firstString(message.name) ? { name: firstString(message.name) } : {}),
+        ...(name ? { name } : {}),
         result: contentText(message.content),
       });
     }
@@ -329,7 +365,11 @@ function toSteps(messages: unknown[]): { instruction?: string; steps: Step[] } {
   return { ...(instruction.length > 0 ? { instruction: instruction.join("\n\n") } : {}), steps };
 }
 
-function appendAssistantSteps(steps: Step[], message: Record<string, unknown>): void {
+function appendAssistantSteps(
+  steps: Step[],
+  message: Record<string, unknown>,
+  toolNamesByCallId: Map<string, string>,
+): void {
   const reasoning = firstString(message.reasoning_content) ?? firstString(message.reasoning);
   if (reasoning) {
     steps.push({ type: "thought", summary: [{ type: "text", text: reasoning }] });
@@ -348,9 +388,11 @@ function appendAssistantSteps(steps: Step[], message: Record<string, unknown>): 
       steps.push({ type: "thought", signature: SKIP_THOUGHT_SIGNATURE });
       signed = true;
     }
+    const callId = firstString(call?.id) ?? `call_${steps.length}`;
+    toolNamesByCallId.set(callId, name);
     steps.push({
       type: "function_call",
-      id: firstString(call?.id) ?? `call_${steps.length}`,
+      id: callId,
       name,
       arguments: parseArguments(fn?.arguments),
     });

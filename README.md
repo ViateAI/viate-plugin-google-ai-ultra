@@ -3,11 +3,18 @@
 Viate provider for a Google AI Ultra subscription through Google's third-party client pilot (2026-12-09 to
 2027-01-09). Provider id: `google-ai-ultra`.
 
-The gateway speaks OpenAI chat completions and responses. Both are translated onto the Gemini Interactions API:
+The gateway speaks native Google Interactions (`POST /v1beta/interactions` and `POST /v1beta/interactions:createPerUserQuota`)
+as well as OpenAI chat completions and responses. All three target the Gemini Interactions API:
 `POST https://generativelanguage.googleapis.com/v1beta/interactions:createPerUserQuota` with the OAuth access token as
-a plain `Bearer` token. Requests are stateless (`store: false`) and send the whole conversation as typed steps.
+a plain `Bearer` token and the stored approved client `User-Agent`.
 
-`previous_response_id`, conversation state, background responses, and `store: true` are rejected. Send the full input.
+Native `interactions` requests pass through without OpenAI translation: native `input` steps (including `thought.signature`),
+`system_instruction`, `tools`, `generation_config`, SSE event streams, and non-2xx upstream Google errors (including
+`Retry-After`) are forwarded as-is. When `store` is omitted, the plugin defaults `store: false`; suffixed model ids such
+as `gemini-4-neon-high` split into the base model id and populate `generation_config.thinking_level` when not already set.
+
+For OpenAI chat completions and responses, requests are stateless (`store: false`) and send the whole conversation as typed
+steps. `previous_response_id`, conversation state, background responses, and `store: true` are rejected. Send the full input.
 
 ## Client parameters
 

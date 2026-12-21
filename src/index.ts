@@ -15,6 +15,7 @@ import {
   type OAuthStartResult,
   type PluginContext,
   type ProviderConnection,
+  type ProviderHandler,
   type ViatePlugin,
 } from "@viateai/sdk";
 import { assertUserAgent, expiresAtMs, normalizeCredentials as normalizeStoredCredentials, readCredentials, readDpopKey, type UltraCredentials } from "./credentials.js";
@@ -22,11 +23,12 @@ import { classifyUpstreamFailure, failureExchange } from "./errors.js";
 import {
   buildInteractionRequest,
   INTERACTIONS_URL,
+  parseInteractionsUsage,
   streamChatCompletion,
   toOpenAIChatCompletion,
   type InteractionRequest,
 } from "./interactions.js";
-import { listUltraModels } from "./models.js";
+import { listUltraModels, resolveModel } from "./models.js";
 import {
   AUTHORIZE_URL,
   closeUltraLoopback,
@@ -91,10 +93,15 @@ export const authMethods: AuthMethod[] = [
   },
 ];
 
+// Keep structural compatibility with published @viateai/sdk 2.0.0 while exposing interactions to newer gateways.
+type UltraProviderHandler = ProviderHandler & {
+  interactions(request: JsonPostRequest, connection: ProviderConnection): Promise<HttpExchange>;
+};
+
 export const plugin: ViatePlugin = definePlugin({
   id: PROVIDER_ID,
   register(ctx: PluginContext) {
-    ctx.registerProvider({
+    const handler: UltraProviderHandler = {
       id: PROVIDER_ID,
       authMethods,
       normalizeCredentials,
@@ -103,8 +110,10 @@ export const plugin: ViatePlugin = definePlugin({
       keepalive,
       chatCompletions,
       responses,
+      interactions,
       listModels,
-    });
+    };
+    ctx.registerProvider(handler);
   },
 });
 
@@ -248,6 +257,80 @@ export async function responses(
   const built = buildRequestOrExchange(converted.chat);
   if ("status" in built) return built;
   return exchange(request, connection, built, converted.chat, true);
+}
+
+export async function interactions(
+  request: JsonPostRequest,
+  connection: ProviderConnection,
+): Promise<HttpExchange> {
+  const body = record(request.body);
+  const rawModel = firstString(body?.model);
+  if (!body || !rawModel) {
+    return googleBadRequest("model is required");
+  }
+  const resolved = resolveModel(rawModel);
+  const payload: Record<string, unknown> = {
+    ...body,
+    model: resolved.upstreamModel,
+  };
+  if (body.store === undefined) {
+    payload.store = false;
+  }
+  if (resolved.thinkingLevel) {
+    const existingConfig = record(body.generation_config);
+    if (!existingConfig) {
+      if (body.generation_config === undefined) {
+        payload.generation_config = { thinking_level: resolved.thinkingLevel };
+      }
+    } else if (existingConfig.thinking_level === undefined) {
+      payload.generation_config = { ...existingConfig, thinking_level: resolved.thinkingLevel };
+    }
+  }
+  const credentials = readCredentials(connection.credentials);
+  const stream = payload.stream === true;
+  const response = await fetch(INTERACTIONS_URL, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${credentials.accessToken}`,
+      "content-type": "application/json",
+      accept: stream ? "text/event-stream" : "application/json",
+      ...(credentials.userAgent ? { "user-agent": credentials.userAgent } : {}),
+    },
+    body: JSON.stringify(payload),
+    signal: request.signal,
+  });
+  const contentType =
+    response.headers.get("content-type") || (response.ok && stream ? "text/event-stream" : "application/json");
+  const headers: Record<string, string> = { "content-type": contentType };
+  const cacheControl = response.headers.get("cache-control");
+  if (cacheControl) {
+    headers["cache-control"] = cacheControl;
+  } else if (response.ok && stream) {
+    headers["cache-control"] = "no-cache";
+  }
+  const retryAfter = response.headers.get("retry-after");
+  if (retryAfter) {
+    headers["retry-after"] = retryAfter;
+  }
+  return {
+    status: response.status,
+    headers,
+    body: response.body,
+    upstreamModel: resolved.upstreamModel,
+    ...(response.ok ? { parseUsage: parseInteractionsUsage } : {}),
+  };
+}
+
+function googleBadRequest(message: string): HttpExchange {
+  return {
+    status: 400,
+    headers: { "content-type": "application/json" },
+    body: new Response(
+      JSON.stringify({
+        error: { code: 400, message, status: "INVALID_ARGUMENT" },
+      }),
+    ).body,
+  };
 }
 
 // Return 400 validation failures as HttpExchange so the gateway does not treat them as unhealthy connections (503).

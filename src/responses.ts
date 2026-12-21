@@ -195,6 +195,7 @@ function readInput(input: unknown): { ok: true; messages: ChatMessage[] } | Reje
   if (input == null) return { ok: true, messages: [] };
   if (!Array.isArray(input)) return reject(400, "input must be a string or an array");
   const messages: ChatMessage[] = [];
+  const toolNamesByCallId = new Map<string, string>();
   for (const entry of input) {
     const item = record(entry);
     if (!item) continue;
@@ -204,6 +205,7 @@ function readInput(input: unknown): { ok: true; messages: ChatMessage[] } | Reje
       const name = stringValue(item.name);
       const callId = stringValue(item.call_id) ?? stringValue(item.id);
       if (!name || !callId) continue;
+      toolNamesByCallId.set(callId, name);
       const call = {
         id: callId,
         type: "function",
@@ -219,10 +221,11 @@ function readInput(input: unknown): { ok: true; messages: ChatMessage[] } | Reje
       if (!callId) continue;
       const output = toolOutput(item.output);
       if (!output.ok) return output;
+      const name = stringValue(item.name) ?? toolNamesByCallId.get(callId);
       messages.push({
         role: "tool",
         tool_call_id: callId,
-        ...(stringValue(item.name) ? { name: stringValue(item.name) } : {}),
+        ...(name ? { name } : {}),
         content: output.text,
       });
       continue;

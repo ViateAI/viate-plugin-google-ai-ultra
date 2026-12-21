@@ -41,7 +41,7 @@ describe("responses request mapping", () => {
         content: null,
         tool_calls: [{ id: "call_1", type: "function", function: { name: "read_file", arguments: "{\"path\":\"a.ts\"}" } }],
       },
-      { role: "tool", tool_call_id: "call_1", content: "file" },
+      { role: "tool", tool_call_id: "call_1", name: "read_file", content: "file" },
     ]);
     assert.deepEqual(converted.chat.tools, [{
       type: "function",
