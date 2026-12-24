@@ -269,6 +269,49 @@ describe("keepalive", () => {
     assert.equal(result.status, "needs_reauth");
     assert.match(result.error ?? "", /refresh credentials/);
   });
+
+  for (const [expiresInSec, expectedMinMs, expectedMaxMs] of [
+    [240, 188_000, 193_000],
+    [60, 45_000, 49_000],
+    [10, 30_000, 30_000],
+    [0, 30_000, 30_000],
+  ] as const) {
+    it(`backs off short-lived access tokens (expires_in=${expiresInSec}s) instead of polling every second`, async () => {
+      globalThis.fetch = async () => Response.json({
+        access_token: `short-${expiresInSec}`,
+        expires_in: expiresInSec,
+      });
+      const result = await keepalive({
+        connectionId: "conn-1",
+        credentials: { ...CREDENTIALS, expiresAt: new Date(Date.now() - 1_000).toISOString() },
+        signal: AbortSignal.timeout(5_000),
+        reason: "timer",
+        log: silentPluginLogger(),
+      });
+      assert.equal(result.status, "ok");
+      assert.ok((result.nextDueMs ?? 0) >= 30_000, `expected >= 30000, got ${result.nextDueMs}`);
+      assert.ok((result.nextDueMs ?? 0) >= expectedMinMs, `expected >= ${expectedMinMs}, got ${result.nextDueMs}`);
+      assert.ok((result.nextDueMs ?? 0) <= expectedMaxMs, `expected <= ${expectedMaxMs}, got ${result.nextDueMs}`);
+    });
+  }
+
+  it("refreshes immediately on reason=request even when local expiresAt is still fresh", async () => {
+    let calls = 0;
+    globalThis.fetch = async () => {
+      calls += 1;
+      return Response.json({ error: "invalid_grant" }, { status: 400 });
+    };
+    const result = await keepalive({
+      connectionId: "conn-1",
+      credentials: { ...CREDENTIALS, expiresAt: new Date(Date.now() + 30 * 60_000).toISOString() },
+      signal: AbortSignal.timeout(5_000),
+      reason: "request",
+      log: silentPluginLogger(),
+    });
+    assert.equal(calls, 1);
+    assert.equal(result.status, "needs_reauth");
+    assert.match(result.error ?? "", /invalid_grant/);
+  });
 });
 
 describe("chat completions", () => {

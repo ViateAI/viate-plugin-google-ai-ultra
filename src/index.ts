@@ -47,6 +47,7 @@ import { chatCompletionToResponse, responsesRequestToChat, streamResponses } fro
 export const PROVIDER_ID = "google-ai-ultra";
 /** Refresh this long before the access token expires, as Google's docs ask. */
 const REFRESH_SKEW_MS = 5 * 60 * 1000;
+const MIN_SHORT_REFRESH_MS = 30 * 1000;
 const DEFAULT_REFRESH_MS = 50 * 60 * 1000;
 
 export const authMethods: AuthMethod[] = [
@@ -191,6 +192,17 @@ export async function exchangeOAuth(input: OAuthExchangeInput): Promise<Credenti
   });
 }
 
+function nextRefreshDelayMs(nextExpiryMs: number | undefined, now = Date.now()): number {
+  if (nextExpiryMs === undefined) {
+    return DEFAULT_REFRESH_MS;
+  }
+  const ttlMs = nextExpiryMs - now;
+  if (ttlMs > REFRESH_SKEW_MS) {
+    return ttlMs - REFRESH_SKEW_MS;
+  }
+  return Math.max(MIN_SHORT_REFRESH_MS, Math.floor(ttlMs * 0.8));
+}
+
 export async function keepalive(input: KeepaliveInput): Promise<KeepaliveResult> {
   let credentials: UltraCredentials;
   try {
@@ -199,7 +211,7 @@ export async function keepalive(input: KeepaliveInput): Promise<KeepaliveResult>
     return keepaliveFailure(input, "needs_reauth", error instanceof Error ? error.message : "credentials are invalid");
   }
   const expires = expiresAtMs(credentials);
-  if (expires !== undefined && expires - Date.now() > REFRESH_SKEW_MS) {
+  if (input.reason !== "request" && expires !== undefined && expires - Date.now() > REFRESH_SKEW_MS) {
     return { status: "ok", nextDueMs: expires - Date.now() - REFRESH_SKEW_MS };
   }
   const { refreshToken, dpopKey, clientId, clientSecret } = credentials;
@@ -221,7 +233,7 @@ export async function keepalive(input: KeepaliveInput): Promise<KeepaliveResult>
       status: "ok",
       credentials: next.credentials,
       ...(next.displayLabel ? { displayLabel: next.displayLabel } : {}),
-      nextDueMs: nextExpiry === undefined ? DEFAULT_REFRESH_MS : Math.max(1_000, nextExpiry - Date.now() - REFRESH_SKEW_MS),
+      nextDueMs: nextRefreshDelayMs(nextExpiry),
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
